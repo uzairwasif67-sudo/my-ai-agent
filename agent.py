@@ -10,7 +10,7 @@ from google.genai import types
 # =====================================
 
 st.set_page_config(
-    page_title="UZ AI 2.0",
+    page_title="UZ AI 3.0",
     page_icon="🤖",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -144,7 +144,10 @@ except Exception:
     API_KEY = os.getenv("GEMINI_API_KEY")
 
 if not API_KEY:
-    st.error("Gemini API key is missing. Please configure GEMINI_API_KEY in Streamlit Secrets.")
+    st.error(
+        "Gemini API key is missing. "
+        "Please configure GEMINI_API_KEY in Streamlit Secrets."
+    )
     st.stop()
 
 # =====================================
@@ -153,6 +156,7 @@ if not API_KEY:
 
 @st.cache_resource
 def get_client(key):
+
     retry_options = types.HttpRetryOptions(
         attempts=4,
         initial_delay=2.0,
@@ -174,12 +178,18 @@ MODEL_NAME = "gemini-3.5-flash-lite"
 config = types.GenerateContentConfig(
     system_instruction="""
 You are UZ AI, a smart, friendly and professional AI assistant.
-Answer questions accurately.
-Help with programming and coding.
-Explain difficult topics simply.
-Help with writing and creativity.
-Solve mathematical problems.
-Remember the current conversation context.
+
+Your responsibilities:
+- Answer questions accurately.
+- Help with programming and coding.
+- Explain difficult topics simply.
+- Help with writing and creativity.
+- Solve mathematical problems.
+- Understand uploaded images and documents.
+- Analyze photographs when users ask questions about them.
+- Read and summarize supported PDF and text files.
+- Remember the current conversation context.
+
 Your identity is UZ AI.
 """,
     temperature=0.7
@@ -190,6 +200,7 @@ Your identity is UZ AI.
 # =====================================
 
 def create_conversation():
+
     chat_id = str(uuid.uuid4())
 
     chat = client.chats.create(
@@ -220,8 +231,9 @@ if not st.session_state.conversations:
 # =====================================
 
 with st.sidebar:
+
     st.markdown("# 🤖 UZ AI")
-    st.caption("VERSION 2.0 • AI WORKSPACE")
+    st.caption("VERSION 3.0 • AI WORKSPACE")
 
     st.divider()
 
@@ -242,9 +254,11 @@ with st.sidebar:
     )
 
     st.session_state.active_chat_id = selected_id
+
     current = st.session_state.conversations[selected_id]
 
     st.divider()
+
     st.markdown("### Manage Chat")
 
     new_title = st.text_input(
@@ -254,15 +268,18 @@ with st.sidebar:
     )
 
     if st.button("Save Chat Name", use_container_width=True):
+
         if new_title.strip():
             current["title"] = new_title.strip()
             st.rerun()
 
     if st.button("Delete Current Chat", use_container_width=True):
+
         del st.session_state.conversations[selected_id]
 
         if not st.session_state.conversations:
             create_conversation()
+
         else:
             st.session_state.active_chat_id = list(
                 st.session_state.conversations.keys()
@@ -271,6 +288,7 @@ with st.sidebar:
         st.rerun()
 
     st.divider()
+
     st.markdown("### About UZ AI")
     st.caption("Powered by Google Gemini")
     st.caption("Built with Python and Streamlit")
@@ -295,9 +313,11 @@ st.markdown(
 )
 
 active_id = st.session_state.active_chat_id
+
 conversation = st.session_state.conversations[active_id]
 
 if not conversation["messages"]:
+
     st.markdown("""
     <div class="welcome-card">
         <h2>Welcome to UZ AI ✨</h2>
@@ -311,35 +331,101 @@ if not conversation["messages"]:
 # =====================================
 
 for message in conversation["messages"]:
+
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
 # =====================================
-# 9. SEND MESSAGE TO GEMINI
+# 9. FILE UPLOAD SYSTEM
+# =====================================
+
+st.markdown("### 📎 Upload Files")
+
+uploaded_file = st.file_uploader(
+    "Choose a photo or document",
+    type=["png", "jpg", "jpeg", "webp", "pdf", "txt"],
+    help="Supported formats: PNG, JPG, JPEG, WEBP, PDF and TXT."
+)
+
+if uploaded_file:
+
+    st.success("File attached: " + uploaded_file.name)
+
+    if uploaded_file.type.startswith("image/"):
+
+        st.image(
+            uploaded_file,
+            caption=uploaded_file.name,
+            width=300
+        )
+
+# =====================================
+# 10. CHAT WITH GEMINI
 # =====================================
 
 user_input = st.chat_input("Message UZ AI...")
 
 if user_input:
+
+    with st.chat_message("user"):
+
+        st.markdown(user_input)
+
+        if uploaded_file:
+            st.caption("📎 " + uploaded_file.name)
+
     conversation["messages"].append({
         "role": "user",
         "content": user_input
     })
 
-    with st.chat_message("user"):
-        st.markdown(user_input)
-
     with st.chat_message("assistant"):
+
         with st.spinner("UZ AI is thinking..."):
+
             try:
+
+                prompt_parts = [user_input]
+
+                if uploaded_file:
+
+                    file_bytes = uploaded_file.getvalue()
+                    mime_type = uploaded_file.type
+
+                    if (
+                        mime_type.startswith("image/")
+                        or mime_type == "application/pdf"
+                    ):
+
+                        prompt_parts.append(
+                            types.Part.from_bytes(
+                                data=file_bytes,
+                                mime_type=mime_type
+                            )
+                        )
+
+                    elif mime_type == "text/plain":
+
+                        text_content = file_bytes.decode(
+                            "utf-8",
+                            errors="replace"
+                        )
+
+                        prompt_parts.append(
+                            "Uploaded file: "
+                            + uploaded_file.name
+                            + "\nFile contents:\n"
+                            + text_content[:100000]
+                        )
+
                 response = conversation["chat"].send_message(
-                    user_input
+                    prompt_parts
                 )
 
                 answer = response.text
 
                 if not answer:
-                    answer = "I couldn't generate a text response. Please try again."
+                    answer = "I couldn't generate a text response."
 
                 st.markdown(answer)
 
@@ -352,23 +438,33 @@ if user_input:
                     conversation["title"] = user_input[:35]
 
             except Exception as e:
+
                 error = str(e)
 
                 if "503" in error:
-                    st.warning("Gemini servers are busy. Please try again shortly.")
+                    st.warning(
+                        "Gemini servers are busy. Please try again shortly."
+                    )
+
                 elif "429" in error:
-                    st.warning("API request limit reached. Please wait and retry.")
+                    st.warning(
+                        "API request limit reached. Please wait and retry."
+                    )
+
                 elif "401" in error or "403" in error:
-                    st.error("API authentication failed. Check your API key.")
+                    st.error(
+                        "API authentication failed. Check your API key."
+                    )
+
                 else:
                     st.error("UZ AI Error: " + error)
 
 # =====================================
-# 10. FOOTER
+# 11. FOOTER
 # =====================================
 
 st.markdown("""
 <div class="footer">
-    UZ AI 2.0 • Intelligent conversations • Powered by Gemini
+    UZ AI 3.0 • Intelligent conversations • Powered by Gemini
 </div>
 """, unsafe_allow_html=True)
