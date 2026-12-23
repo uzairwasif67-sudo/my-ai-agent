@@ -6,7 +6,8 @@ from google.genai import types
 
 # 1. Load your API key from the .env file
 load_dotenv()
-client = genai.Client()
+api_key = os.getenv("GEMINI_API_KEY")
+client = genai.Client(api_key=api_key)
 
 
 # 2. Define "Tools" (Python functions the AI agent can choose to run)
